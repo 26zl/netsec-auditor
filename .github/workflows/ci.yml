@@ -80,7 +80,7 @@ jobs:
       # The matrix installs with pip (the path users get); this job checks that the
       # lockfile matches pyproject and that the locked versions pass the tests.
       - name: Verify the lockfile resolves
-        run: uv sync --frozen --all-extras
+        run: uv sync --locked --all-extras
 
       - name: Type check with every optional extra installed
         run: uv run --frozen mypy netsec_auditor
