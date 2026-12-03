@@ -531,3 +531,55 @@ def test_scope_create_prints_a_bracketed_path_literally(tmp_path) -> None:
     assert result.exit_code == 0, result.output
     assert target.exists()
     assert "team[bold]-scope.yaml" in result.output.replace("\n", "")
+
+
+def test_interface_names_are_printed_literally(monkeypatch) -> None:
+    # Rich would read "[/x]" as a closing markup tag and abort the command.
+    from netsec_auditor import cli
+    from netsec_auditor.wireless.base import WirelessInventory
+
+    class NoHosts:
+        @staticmethod
+        def hosts():
+            return []
+
+    class FakeSniffer:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def sniff_for(self, *_args, **_kwargs):
+            return NoHosts()
+
+    async def no_networks(**_kwargs):
+        return WirelessInventory()
+
+    monkeypatch.setattr(cli, "PassiveSniffer", FakeSniffer)
+    monkeypatch.setattr(cli, "scan_wifi", no_networks)
+
+    for args in (["passive", "--seconds", "1"], ["wifi", "--duration", "1"]):
+        result = CliRunner().invoke(app, [*args, "--iface", "[/x]"], env={"COLUMNS": "200"})
+        assert result.exit_code == 0, result.output
+        assert "Interface: [/x]" in result.output
+
+
+def test_capture_and_wardrive_file_names_are_printed_literally(tmp_path) -> None:
+    # Rich would read "[home]" as markup and show the banner with another file name.
+    import struct
+
+    capture = tmp_path / "site[home].pcap"
+    capture.write_bytes(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
+    wardrive = tmp_path / "site[home].csv"
+    wardrive.write_text(
+        "WigleWifi-1.6,appRelease=2.53\n"
+        "MAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,"
+        "AltitudeMeters,AccuracyMeters,Type\n",
+        encoding="utf-8",
+    )
+
+    pcap_result = CliRunner().invoke(app, ["pcap", str(capture)], env={"COLUMNS": "200"})
+    wardrive_result = CliRunner().invoke(app, ["wardrive", str(wardrive)], env={"COLUMNS": "200"})
+
+    assert pcap_result.exit_code == 0, pcap_result.output
+    assert "File: site[home].pcap |" in pcap_result.output
+    assert wardrive_result.exit_code == 0, wardrive_result.output
+    assert "Source: site[home].csv |" in wardrive_result.output

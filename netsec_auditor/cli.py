@@ -1095,7 +1095,7 @@ def passive(
     _require_duration(seconds, "seconds")
     console.print(Panel.fit(
         "[bold green]NetSec Auditor — Passive Discovery[/bold green]\n"
-        f"Capturing {seconds}s | Interface: {iface or 'default'} | Zero packets sent",
+        f"Capturing {seconds}s | Interface: {escape(iface or 'default')} | Zero packets sent",
         border_style="green",
     ))
 
@@ -1164,7 +1164,8 @@ def wifi(
     report_gen = _report_generator(output)
     console.print(Panel.fit(
         "[bold magenta]NetSec Auditor — Wi-Fi Recon[/bold magenta]\n"
-        f"Interface: {iface or 'auto'} | Duration: {duration}s | Read-only (no attack frames)",
+        f"Interface: {escape(iface or 'auto')} | Duration: {duration}s | "
+        "Read-only (no attack frames)",
         border_style="magenta",
     ))
 
@@ -1269,7 +1270,7 @@ def wardrive(
 
     console.print(Panel.fit(
         "[bold magenta]NetSec Auditor — Wardrive Import[/bold magenta]\n"
-        f"Source: {file.name} | Access points: {len(inventory.aps())}",
+        f"Source: {escape(file.name)} | Access points: {len(inventory.aps())}",
         border_style="magenta",
     ))
     _display_wifi(inventory, redact=redact)
@@ -1538,7 +1539,7 @@ def pcap(
     creds = result["credentials"]
     console.print(Panel.fit(
         "[bold green]NetSec Auditor — PCAP Analysis[/bold green]\n"
-        f"File: {file.name} | Packets: {result['packet_count']} | "
+        f"File: {escape(file.name)} | Packets: {result['packet_count']} | "
         f"Hosts: {len(hosts)} | Cleartext creds: {len(creds)}",
         border_style="green",
     ))
