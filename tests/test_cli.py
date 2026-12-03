@@ -495,3 +495,39 @@ def test_invalid_port_specification_is_a_usage_error(ports: str) -> None:
     assert result.exit_code == 2, result.output
     assert isinstance(result.exception, SystemExit)
     assert ports in result.output
+
+
+def test_scope_unknown_action_is_printed_literally() -> None:
+    result = CliRunner().invoke(app, ["scope", "[/x]"])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Unknown action: [/x]" in result.output
+
+
+def test_scope_create_reports_an_invalid_range_without_a_traceback(tmp_path) -> None:
+    target = tmp_path / "team-scope.yaml"
+
+    result = CliRunner().invoke(
+        app,
+        ["scope", "create", "--file", str(target)],
+        input="team\n\n10.0.0.0/33\n\n\n\n\n\n",
+        env={"COLUMNS": "200"},
+    )
+
+    assert result.exit_code == 2, result.output
+    assert isinstance(result.exception, SystemExit)
+    assert "10.0.0.0/33" in result.output
+    assert not target.exists()
+
+
+def test_scope_create_prints_a_bracketed_path_literally(tmp_path) -> None:
+    target = tmp_path / "team[bold]-scope.yaml"
+
+    result = CliRunner().invoke(
+        app, ["scope", "create", "--file", str(target)], input="team\n\n10.0.0.0/24\n\n\n\n\n\n"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert target.exists()
+    assert "team[bold]-scope.yaml" in result.output.replace("\n", "")

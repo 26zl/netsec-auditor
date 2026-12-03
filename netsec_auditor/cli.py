@@ -825,7 +825,7 @@ def scope(
             raise typer.Exit(1) from None
         console.print_json(data=scope.to_dict())
     else:
-        console.print(f"[red]Unknown action: {action}[/red]")
+        console.print(f"[red]Unknown action: {escape(action)}[/red]")
         raise typer.Exit(1)
 
 
@@ -2036,22 +2036,25 @@ def _create_scope(scope_file: Path | None) -> None:
     authorized_by = typer.prompt("Authorized by (name/email)", default="")
     authorization_ref = typer.prompt("Authorization reference (ticket/contract #)", default="")
 
-    scope = Scope(
-        name=name,
-        description=description,
-        cidr_ranges=cidr_ranges,
-        domains=domains,
-        ip_addresses=ip_addresses,
-        excluded_cidr_ranges=excluded,
-        authorized_by=authorized_by,
-        authorization_ref=authorization_ref,
-    )
+    try:
+        scope = Scope(
+            name=name,
+            description=description,
+            cidr_ranges=cidr_ranges,
+            domains=domains,
+            ip_addresses=ip_addresses,
+            excluded_cidr_ranges=excluded,
+            authorized_by=authorized_by,
+            authorization_ref=authorization_ref,
+        )
+    except ScopeError as exc:
+        raise typer.BadParameter(str(exc)) from None
 
     safe_name = re.sub(r"[^a-z0-9_-]+", "_", name.lower()).strip("_-") or "scope"
     output_path = scope_file or Path(f"{safe_name}-scope.yaml")
     _write_scope_file(scope, output_path)
 
-    console.print(f"\n[green]Scope saved to {output_path}[/green]")
+    console.print(f"\n[green]Scope saved to {escape(str(output_path))}[/green]")
 
 
 def main() -> None:
