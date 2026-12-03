@@ -9,7 +9,7 @@ import ipaddress
 import re
 import ssl
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
@@ -854,8 +854,10 @@ class WebScanner:
         try:
             san_ext = x.extensions.get_extension_for_class(x509.SubjectAlternativeName)
             cert.san = san_ext.value.get_values_for_type(x509.DNSName)
+            san_addresses = san_ext.value.get_values_for_type(x509.IPAddress)
         except (x509.ExtensionNotFound, ValueError):
             cert.san = []
+            san_addresses = []
 
         # Legacy or regional devices present keys and signatures (MD2, SM2) that the
         # crypto backend cannot load; report what is known instead of aborting the scan.
@@ -877,7 +879,9 @@ class WebScanner:
             cert.issues.append(f"Certificate expires in {cert.days_until_expiry} days")
         if cert.is_self_signed:
             cert.issues.append("Self-signed certificate")
-        if cert.san and not self._hostname_matches(hostname, cert.san):
+        if (cert.san or san_addresses) and not self._san_covers(
+            hostname, cert.san, san_addresses
+        ):
             cert.issues.append(f"Hostname {hostname} not covered by certificate SANs")
         if cert.days_until_expiry > 398:
             cert.issues.append("Certificate validity period exceeds 398 days")
@@ -905,6 +909,21 @@ class WebScanner:
             elif pattern == hostname:
                 return True
         return False
+
+    @classmethod
+    def _san_covers(
+        cls, hostname: str, dns_names: list[str], addresses: Sequence[object]
+    ) -> bool:
+        """True if the SANs cover ``hostname``; an IP-literal host also matches an IP SAN."""
+        if cls._hostname_matches(hostname, dns_names):
+            return True
+        try:
+            address = ipaddress.ip_address(hostname)
+        except ValueError:
+            return False
+        if isinstance(address, ipaddress.IPv6Address) and address.scope_id is not None:
+            address = ipaddress.IPv6Address(int(address))
+        return address in addresses
 
     async def _enumerate_directories(self, base_url: str) -> list[str]:
         """Enumerate common directories and files."""
