@@ -1792,8 +1792,9 @@ def _parse_ports(ports: str) -> list[int]:
                 result.append(port)
         return list(dict.fromkeys(result))
     except ValueError:
-        console.print(f"[red]Invalid port specification: {ports}[/red]")
-        raise typer.Exit(1) from None
+        raise typer.BadParameter(
+            f"not a valid port specification: {ports}", param_hint="--ports"
+        ) from None
 
 
 def _display_scan_results(result: ScanResult) -> None:

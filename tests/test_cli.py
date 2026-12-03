@@ -486,3 +486,12 @@ def test_web_prints_a_bracketed_report_path_literally(tmp_path, monkeypatch) -> 
 
     assert result.exit_code == 0, result.output
     assert "out[bold]" in result.output.replace("\n", "")
+
+
+@pytest.mark.parametrize("ports", ["0", "notaport", "80,", "[/x]"])
+def test_invalid_port_specification_is_a_usage_error(ports: str) -> None:
+    result = CliRunner().invoke(app, ["scan", "10.0.0.5", "--ports", ports])
+
+    assert result.exit_code == 2, result.output
+    assert isinstance(result.exception, SystemExit)
+    assert ports in result.output
