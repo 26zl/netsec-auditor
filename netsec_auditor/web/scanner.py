@@ -11,7 +11,7 @@ import ssl
 import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Any
 from urllib.parse import ParseResult, parse_qsl, urlencode, urljoin, urlparse, urlunparse
@@ -883,7 +883,7 @@ class WebScanner:
             hostname, cert.san, san_addresses
         ):
             cert.issues.append(f"Hostname {hostname} not covered by certificate SANs")
-        if cert.days_until_expiry > 398:
+        if not_after - not_before > timedelta(days=398):
             cert.issues.append("Certificate validity period exceeds 398 days")
 
         return cert

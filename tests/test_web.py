@@ -321,3 +321,13 @@ def test_certificate_with_only_ip_sans_is_checked_for_coverage() -> None:
             f"Hostname {other} not covered by certificate SANs" in _certificate_issues(der, other)
         )
 
+
+def test_validity_period_is_measured_from_issuance_not_from_today() -> None:
+    too_long = "Certificate validity period exceeds 398 days"
+    # A 1000-day certificate is over the limit however little of it is left.
+    aged = _certificate_der(dns=("device.test",), age_days=800, days_left=200)
+    assert too_long in _certificate_issues(aged, "device.test")
+    fresh = _certificate_der(dns=("device.test",), age_days=1, days_left=999)
+    assert too_long in _certificate_issues(fresh, "device.test")
+    within = _certificate_der(dns=("device.test",), age_days=10, days_left=380)
+    assert too_long not in _certificate_issues(within, "device.test")
