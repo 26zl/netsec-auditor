@@ -121,17 +121,20 @@ class Scope:
         ips = self._resolve_to_ips(host)
 
         for ip in ips:
-            for excluded_cidr in self._parsed_excluded_cidrs:
-                if ip in excluded_cidr:
+            for form in self._equivalent_addresses(ip):
+                for excluded_cidr in self._parsed_excluded_cidrs:
+                    if form in excluded_cidr:
+                        raise ScopeError(
+                            f"Target {target} ({ip}) is in excluded range {excluded_cidr}"
+                        )
+
+                if str(form) in self._parsed_excluded_ips:
+                    raise ScopeError(f"Target {target} ({ip}) is explicitly excluded")
+
+                if str(form) in self._excluded_domain_addresses():
                     raise ScopeError(
-                        f"Target {target} ({ip}) is in excluded range {excluded_cidr}"
+                        f"Target {target} ({ip}) is an address of an excluded domain"
                     )
-
-            if str(ip) in self._parsed_excluded_ips:
-                raise ScopeError(f"Target {target} ({ip}) is explicitly excluded")
-
-            if str(ip) in self._excluded_domain_addresses():
-                raise ScopeError(f"Target {target} ({ip}) is an address of an excluded domain")
 
         if self._domain_matches(host, self.domains):
             return list(ips)
@@ -147,6 +150,23 @@ class Scope:
     def _ip_is_authorized(self, ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
         """Return whether an address is explicitly or range-authorized."""
         return str(ip) in self._parsed_ips or any(ip in cidr for cidr in self._parsed_cidrs)
+
+    @staticmethod
+    def _equivalent_addresses(
+        ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    ) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+        """Return ``ip`` with the other spellings that reach the same host.
+
+        A connection to ``::ffff:a.b.c.d`` goes out over IPv4 to ``a.b.c.d``, and a
+        zone (``fe80::1%eth0``) selects an interface, not a different address.
+        """
+        forms: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [ip]
+        if isinstance(ip, ipaddress.IPv6Address):
+            if ip.scope_id is not None:
+                forms.append(ipaddress.IPv6Address(int(ip)))
+            if ip.ipv4_mapped is not None:
+                forms.append(ip.ipv4_mapped)
+        return forms
 
     def _validate_network(self, network_str: str, target: str) -> bool:
         """Validate a CIDR target: authorized only if fully contained in an in-scope range."""

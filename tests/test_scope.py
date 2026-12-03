@@ -203,3 +203,37 @@ def test_host_port_targets_are_matched_on_the_host() -> None:
     assert extract("device.local:abc") == "device.local:abc"
     scope = Scope(name="t", ip_addresses=["10.0.0.5"])
     assert scope.validate_target("10.0.0.5:8080") is True
+
+
+@pytest.mark.parametrize(
+    "exclusion",
+    [
+        {"excluded_ip_addresses": ["10.0.0.5"]},
+        {"excluded_cidr_ranges": ["10.0.0.0/28"]},
+        {"excluded_domains": ["prod.example.com"]},
+    ],
+)
+def test_ipv4_mapped_dns_answer_cannot_reach_an_excluded_address(
+    monkeypatch: pytest.MonkeyPatch, exclusion: dict[str, list[str]]
+) -> None:
+    # A connection to ::ffff:10.0.0.5 goes out over IPv4, to the excluded host itself.
+    answers = {
+        "prod.example.com": "10.0.0.5",
+        "alias.example.com": "::ffff:10.0.0.5",
+        "other.example.com": "::ffff:10.0.0.40",
+    }
+    monkeypatch.setattr("socket.getaddrinfo", _fake_dns(answers))
+    scope = Scope(name="t", domains=["*.example.com"], **exclusion)
+    with pytest.raises(ScopeError, match="excluded"):
+        scope.validate_target("alias.example.com")
+    with pytest.raises(ScopeError, match="excluded"):
+        scope.validate_target("https://alias.example.com/login")
+    assert scope.validate_target("other.example.com") is True
+
+
+def test_zoned_address_cannot_reach_an_excluded_address() -> None:
+    # The zone selects an interface; fe80::1%eth0 is still the excluded fe80::1.
+    scope = Scope(name="t", cidr_ranges=["fe80::/64"], excluded_ip_addresses=["fe80::1"])
+    with pytest.raises(ScopeError, match="explicitly excluded"):
+        scope.validate_target("fe80::1%eth0")
+    assert scope.validate_target("fe80::2%eth0") is True
