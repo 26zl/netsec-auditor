@@ -560,6 +560,7 @@ def web(
     scope = _load_scope(scope_file, urls)
     if concurrency < 1:
         raise typer.BadParameter("concurrency must be at least one")
+    report_gen = _report_generator(output)
 
     console.print(Panel.fit(
         f"[bold magenta]NetSec Auditor — Web Interface Audit[/bold magenta]\n"
@@ -582,16 +583,12 @@ def web(
                 "per-target detail.[/yellow]"
             )
 
-        if output and results:
-            report_gen = ReportGenerator(output_dir=output)
-            paths = report_gen.generate_all(
+        if report_gen and results:
+            _print_report_paths(report_gen.generate_all(
                 web_results=results,
                 title="Web Interface Security Report",
                 scope_name=scope.name,
-            )
-            console.print("\n[green]Reports generated:[/green]")
-            for fmt_name, path in paths.items():
-                console.print(f"  {fmt_name}: {path}")
+            ))
 
         await web_scanner.close()
 

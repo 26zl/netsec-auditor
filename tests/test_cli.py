@@ -454,3 +454,35 @@ def test_passive_table_shows_layer2_stations_and_escapes_their_identity(monkeypa
     assert "(layer 2)" in result.output
     assert "[bold]plc-line-1" in result.output
     assert "S7-1500" in result.output
+
+
+def test_web_rejects_an_unusable_output_directory_before_scanning(tmp_path, monkeypatch) -> None:
+    from netsec_auditor import cli
+
+    scan = AsyncMock(return_value=[WebScanResult(url="http://192.0.2.1")])
+    monkeypatch.setattr(cli, "_scan_web_targets", scan)
+    not_a_directory = tmp_path / "report.txt"
+    not_a_directory.write_text("x", encoding="utf-8")
+
+    result = CliRunner().invoke(
+        app, ["web", "http://192.0.2.1", "--output", str(not_a_directory)]
+    )
+
+    assert result.exit_code == 2, result.output
+    scan.assert_not_awaited()
+
+
+def test_web_prints_a_bracketed_report_path_literally(tmp_path, monkeypatch) -> None:
+    # Rich would read "[bold]" in the directory name as markup and print another path.
+    from netsec_auditor import cli
+
+    monkeypatch.setattr(
+        cli, "_scan_web_targets", AsyncMock(return_value=[WebScanResult(url="http://192.0.2.1")])
+    )
+
+    result = CliRunner().invoke(
+        app, ["web", "http://192.0.2.1", "--output", str(tmp_path / "out[bold]")]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "out[bold]" in result.output.replace("\n", "")
