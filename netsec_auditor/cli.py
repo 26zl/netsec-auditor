@@ -560,6 +560,7 @@ def web(
     scope = _load_scope(scope_file, urls)
     if concurrency < 1:
         raise typer.BadParameter("concurrency must be at least one")
+    report_gen = _report_generator(output)
 
     console.print(Panel.fit(
         f"[bold magenta]NetSec Auditor — Web Interface Audit[/bold magenta]\n"
@@ -582,16 +583,12 @@ def web(
                 "per-target detail.[/yellow]"
             )
 
-        if output and results:
-            report_gen = ReportGenerator(output_dir=output)
-            paths = report_gen.generate_all(
+        if report_gen and results:
+            _print_report_paths(report_gen.generate_all(
                 web_results=results,
                 title="Web Interface Security Report",
                 scope_name=scope.name,
-            )
-            console.print("\n[green]Reports generated:[/green]")
-            for fmt_name, path in paths.items():
-                console.print(f"  {fmt_name}: {path}")
+            ))
 
         await web_scanner.close()
 
@@ -828,7 +825,7 @@ def scope(
             raise typer.Exit(1) from None
         console.print_json(data=scope.to_dict())
     else:
-        console.print(f"[red]Unknown action: {action}[/red]")
+        console.print(f"[red]Unknown action: {escape(action)}[/red]")
         raise typer.Exit(1)
 
 
@@ -1098,7 +1095,7 @@ def passive(
     _require_duration(seconds, "seconds")
     console.print(Panel.fit(
         "[bold green]NetSec Auditor — Passive Discovery[/bold green]\n"
-        f"Capturing {seconds}s | Interface: {iface or 'default'} | Zero packets sent",
+        f"Capturing {seconds}s | Interface: {escape(iface or 'default')} | Zero packets sent",
         border_style="green",
     ))
 
@@ -1167,7 +1164,8 @@ def wifi(
     report_gen = _report_generator(output)
     console.print(Panel.fit(
         "[bold magenta]NetSec Auditor — Wi-Fi Recon[/bold magenta]\n"
-        f"Interface: {iface or 'auto'} | Duration: {duration}s | Read-only (no attack frames)",
+        f"Interface: {escape(iface or 'auto')} | Duration: {duration}s | "
+        "Read-only (no attack frames)",
         border_style="magenta",
     ))
 
@@ -1272,7 +1270,7 @@ def wardrive(
 
     console.print(Panel.fit(
         "[bold magenta]NetSec Auditor — Wardrive Import[/bold magenta]\n"
-        f"Source: {file.name} | Access points: {len(inventory.aps())}",
+        f"Source: {escape(file.name)} | Access points: {len(inventory.aps())}",
         border_style="magenta",
     ))
     _display_wifi(inventory, redact=redact)
@@ -1541,7 +1539,7 @@ def pcap(
     creds = result["credentials"]
     console.print(Panel.fit(
         "[bold green]NetSec Auditor — PCAP Analysis[/bold green]\n"
-        f"File: {file.name} | Packets: {result['packet_count']} | "
+        f"File: {escape(file.name)} | Packets: {result['packet_count']} | "
         f"Hosts: {len(hosts)} | Cleartext creds: {len(creds)}",
         border_style="green",
     ))
@@ -1795,8 +1793,9 @@ def _parse_ports(ports: str) -> list[int]:
                 result.append(port)
         return list(dict.fromkeys(result))
     except ValueError:
-        console.print(f"[red]Invalid port specification: {ports}[/red]")
-        raise typer.Exit(1) from None
+        raise typer.BadParameter(
+            f"not a valid port specification: {ports}", param_hint="--ports"
+        ) from None
 
 
 def _display_scan_results(result: ScanResult) -> None:
@@ -2038,22 +2037,25 @@ def _create_scope(scope_file: Path | None) -> None:
     authorized_by = typer.prompt("Authorized by (name/email)", default="")
     authorization_ref = typer.prompt("Authorization reference (ticket/contract #)", default="")
 
-    scope = Scope(
-        name=name,
-        description=description,
-        cidr_ranges=cidr_ranges,
-        domains=domains,
-        ip_addresses=ip_addresses,
-        excluded_cidr_ranges=excluded,
-        authorized_by=authorized_by,
-        authorization_ref=authorization_ref,
-    )
+    try:
+        scope = Scope(
+            name=name,
+            description=description,
+            cidr_ranges=cidr_ranges,
+            domains=domains,
+            ip_addresses=ip_addresses,
+            excluded_cidr_ranges=excluded,
+            authorized_by=authorized_by,
+            authorization_ref=authorization_ref,
+        )
+    except ScopeError as exc:
+        raise typer.BadParameter(str(exc)) from None
 
     safe_name = re.sub(r"[^a-z0-9_-]+", "_", name.lower()).strip("_-") or "scope"
     output_path = scope_file or Path(f"{safe_name}-scope.yaml")
     _write_scope_file(scope, output_path)
 
-    console.print(f"\n[green]Scope saved to {output_path}[/green]")
+    console.print(f"\n[green]Scope saved to {escape(str(output_path))}[/green]")
 
 
 def main() -> None:

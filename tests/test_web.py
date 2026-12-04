@@ -265,3 +265,69 @@ def test_certificate_with_unsupported_signature_algorithm_is_still_reported() ->
 
     assert parsed.is_self_signed is True
     assert parsed.signature_algorithm == "1.2.840.10045.4.3.127"
+
+
+def _certificate_der(
+    *,
+    dns: tuple[str, ...] = (),
+    ips: tuple[str, ...] = (),
+    age_days: int = 1,
+    days_left: int = 90,
+) -> bytes:
+    import datetime
+    import ipaddress
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "device.test")])
+    now = datetime.datetime.now(datetime.UTC)
+    sans: list[x509.GeneralName] = [x509.DNSName(value) for value in dns]
+    sans += [x509.IPAddress(ipaddress.ip_address(value)) for value in ips]
+    builder = (
+        x509.CertificateBuilder().subject_name(name).issuer_name(name)
+        .public_key(key.public_key()).serial_number(1)
+        .not_valid_before(now - datetime.timedelta(days=age_days))
+        .not_valid_after(now + datetime.timedelta(days=days_left))
+    )
+    if sans:
+        builder = builder.add_extension(x509.SubjectAlternativeName(sans), critical=False)
+    return builder.sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+
+
+def _certificate_issues(der: bytes, hostname: str) -> list[str]:
+    return WebScanner.__new__(WebScanner)._parse_certificate(der, hostname).issues
+
+
+def test_ip_literal_target_is_matched_against_ip_sans() -> None:
+    # Device panels are reached by address, which a certificate names in an IP SAN.
+    der = _certificate_der(dns=("router.test",), ips=("192.168.1.1", "fd00::1", "fe80::1"))
+    for covered in ("192.168.1.1", "fd00:0:0::1", "fe80::1%eth0", "router.test"):
+        assert not any("not covered" in issue for issue in _certificate_issues(der, covered))
+    assert (
+        "Hostname 192.168.1.2 not covered by certificate SANs"
+        in _certificate_issues(der, "192.168.1.2")
+    )
+
+
+def test_certificate_with_only_ip_sans_is_checked_for_coverage() -> None:
+    der = _certificate_der(ips=("10.9.9.9",))
+    assert not any("not covered" in issue for issue in _certificate_issues(der, "10.9.9.9"))
+    for other in ("192.168.1.1", "device.test"):
+        assert (
+            f"Hostname {other} not covered by certificate SANs" in _certificate_issues(der, other)
+        )
+
+
+def test_validity_period_is_measured_from_issuance_not_from_today() -> None:
+    too_long = "Certificate validity period exceeds 398 days"
+    # A 1000-day certificate is over the limit however little of it is left.
+    aged = _certificate_der(dns=("device.test",), age_days=800, days_left=200)
+    assert too_long in _certificate_issues(aged, "device.test")
+    fresh = _certificate_der(dns=("device.test",), age_days=1, days_left=999)
+    assert too_long in _certificate_issues(fresh, "device.test")
+    within = _certificate_der(dns=("device.test",), age_days=10, days_left=380)
+    assert too_long not in _certificate_issues(within, "device.test")

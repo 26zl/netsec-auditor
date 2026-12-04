@@ -120,3 +120,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
+
+# Patched soupsieve releases need Python 3.11.5+, so the lock does not cover 3.11.0-3.11.4.
+[tool.uv]
+environments = ["python_full_version >= '3.11.5'"]

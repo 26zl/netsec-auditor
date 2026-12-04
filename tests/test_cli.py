@@ -454,3 +454,132 @@ def test_passive_table_shows_layer2_stations_and_escapes_their_identity(monkeypa
     assert "(layer 2)" in result.output
     assert "[bold]plc-line-1" in result.output
     assert "S7-1500" in result.output
+
+
+def test_web_rejects_an_unusable_output_directory_before_scanning(tmp_path, monkeypatch) -> None:
+    from netsec_auditor import cli
+
+    scan = AsyncMock(return_value=[WebScanResult(url="http://192.0.2.1")])
+    monkeypatch.setattr(cli, "_scan_web_targets", scan)
+    not_a_directory = tmp_path / "report.txt"
+    not_a_directory.write_text("x", encoding="utf-8")
+
+    result = CliRunner().invoke(
+        app, ["web", "http://192.0.2.1", "--output", str(not_a_directory)]
+    )
+
+    assert result.exit_code == 2, result.output
+    scan.assert_not_awaited()
+
+
+def test_web_prints_a_bracketed_report_path_literally(tmp_path, monkeypatch) -> None:
+    # Rich would read "[bold]" in the directory name as markup and print another path.
+    from netsec_auditor import cli
+
+    monkeypatch.setattr(
+        cli, "_scan_web_targets", AsyncMock(return_value=[WebScanResult(url="http://192.0.2.1")])
+    )
+
+    result = CliRunner().invoke(
+        app, ["web", "http://192.0.2.1", "--output", str(tmp_path / "out[bold]")]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "out[bold]" in result.output.replace("\n", "")
+
+
+@pytest.mark.parametrize("ports", ["0", "notaport", "80,", "[/x]"])
+def test_invalid_port_specification_is_a_usage_error(ports: str) -> None:
+    result = CliRunner().invoke(app, ["scan", "10.0.0.5", "--ports", ports])
+
+    assert result.exit_code == 2, result.output
+    assert isinstance(result.exception, SystemExit)
+    assert ports in result.output
+
+
+def test_scope_unknown_action_is_printed_literally() -> None:
+    result = CliRunner().invoke(app, ["scope", "[/x]"])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Unknown action: [/x]" in result.output
+
+
+def test_scope_create_reports_an_invalid_range_without_a_traceback(tmp_path) -> None:
+    target = tmp_path / "team-scope.yaml"
+
+    result = CliRunner().invoke(
+        app,
+        ["scope", "create", "--file", str(target)],
+        input="team\n\n10.0.0.0/33\n\n\n\n\n\n",
+        env={"COLUMNS": "200"},
+    )
+
+    assert result.exit_code == 2, result.output
+    assert isinstance(result.exception, SystemExit)
+    assert "10.0.0.0/33" in result.output
+    assert not target.exists()
+
+
+def test_scope_create_prints_a_bracketed_path_literally(tmp_path) -> None:
+    target = tmp_path / "team[bold]-scope.yaml"
+
+    result = CliRunner().invoke(
+        app, ["scope", "create", "--file", str(target)], input="team\n\n10.0.0.0/24\n\n\n\n\n\n"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert target.exists()
+    assert "team[bold]-scope.yaml" in result.output.replace("\n", "")
+
+
+def test_interface_names_are_printed_literally(monkeypatch) -> None:
+    # Rich would read "[/x]" as a closing markup tag and abort the command.
+    from netsec_auditor import cli
+    from netsec_auditor.wireless.base import WirelessInventory
+
+    class NoHosts:
+        @staticmethod
+        def hosts():
+            return []
+
+    class FakeSniffer:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def sniff_for(self, *_args, **_kwargs):
+            return NoHosts()
+
+    async def no_networks(**_kwargs):
+        return WirelessInventory()
+
+    monkeypatch.setattr(cli, "PassiveSniffer", FakeSniffer)
+    monkeypatch.setattr(cli, "scan_wifi", no_networks)
+
+    for args in (["passive", "--seconds", "1"], ["wifi", "--duration", "1"]):
+        result = CliRunner().invoke(app, [*args, "--iface", "[/x]"], env={"COLUMNS": "200"})
+        assert result.exit_code == 0, result.output
+        assert "Interface: [/x]" in result.output
+
+
+def test_capture_and_wardrive_file_names_are_printed_literally(tmp_path) -> None:
+    # Rich would read "[home]" as markup and show the banner with another file name.
+    import struct
+
+    capture = tmp_path / "site[home].pcap"
+    capture.write_bytes(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
+    wardrive = tmp_path / "site[home].csv"
+    wardrive.write_text(
+        "WigleWifi-1.6,appRelease=2.53\n"
+        "MAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,"
+        "AltitudeMeters,AccuracyMeters,Type\n",
+        encoding="utf-8",
+    )
+
+    pcap_result = CliRunner().invoke(app, ["pcap", str(capture)], env={"COLUMNS": "200"})
+    wardrive_result = CliRunner().invoke(app, ["wardrive", str(wardrive)], env={"COLUMNS": "200"})
+
+    assert pcap_result.exit_code == 0, pcap_result.output
+    assert "File: site[home].pcap |" in pcap_result.output
+    assert wardrive_result.exit_code == 0, wardrive_result.output
+    assert "Source: site[home].csv |" in wardrive_result.output

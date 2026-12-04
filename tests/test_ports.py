@@ -21,7 +21,7 @@ def test_explicit_and_range() -> None:
     assert _parse_ports("22, 80-82") == [22, 80, 81, 82]
 
 
-def test_invalid_raises_exit() -> None:
+def test_invalid_raises_bad_parameter() -> None:
     for invalid in ("notaport", "0", "65536", "100-99", "80,", "1-999999999"):
-        with pytest.raises(typer.Exit):
+        with pytest.raises(typer.BadParameter):
             _parse_ports(invalid)
