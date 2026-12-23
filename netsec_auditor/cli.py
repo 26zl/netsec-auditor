@@ -1659,6 +1659,11 @@ async def _identify_scanned_hosts(scope: Scope, hosts: list[HostResult]) -> list
             continue  # a failed range unit has no single address to probe
         if host.status == "error":
             continue
+        try:
+            scope.validate_target(host.ip)
+        except ScopeError as exc:
+            logger.warning("identify_skipped", host=host.ip, error=str(exc))
+            continue
         open_ports = {p.port for p in host.open_ports}
         results: list[ProbeResult] = []
         if ot_udp:
@@ -1738,8 +1743,7 @@ def _load_scope(scope_file: Path | None, targets: list[str]) -> Scope:
         host = Scope._extract_host(raw)
         if "/" in host:
             try:
-                ipaddress.ip_network(host, strict=False)
-                cidrs.append(host)
+                cidrs.append(str(ipaddress.ip_network(host, strict=False)))
                 continue
             except ValueError:
                 pass

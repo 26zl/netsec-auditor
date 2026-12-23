@@ -183,3 +183,32 @@ def test_ics_set_covers_fox_knx_and_pcworx_but_no_intrusive_scripts() -> None:
     assert {"fox-info", "knx-gateway-info", "pcworx-info"} <= set(ICS_SCRIPTS)
     assert not {"iec-identify", "iec61850-mms", "hartip-info"} & set(ICS_SCRIPTS)
     assert port_spec("ics", {22, 1911, 1962}, udp=True) == "T:1911,T:1962,U:3671,U:47808"
+
+
+async def test_cancelling_nse_kills_the_child(monkeypatch) -> None:
+    import asyncio
+    import contextlib
+    import sys
+
+    from netsec_auditor.integrations import nse
+
+    spawned: list[asyncio.subprocess.Process] = []
+    real_exec = asyncio.create_subprocess_exec
+
+    async def fake_exec(*_args, **kwargs):
+        proc = await real_exec(
+            sys.executable, "-c", "import time; time.sleep(60)", **kwargs
+        )
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(nse.asyncio, "create_subprocess_exec", fake_exec)
+
+    task = asyncio.create_task(nse._run_nmap(["nmap"], timeout=60))
+    while not spawned:
+        await asyncio.sleep(0.01)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    await asyncio.wait_for(spawned[0].wait(), 5)
+    assert spawned[0].returncode is not None

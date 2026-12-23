@@ -17,6 +17,8 @@ class ScopeError(Exception):
     """Raised when a target falls outside the authorized scope."""
 
 
+_LIMITED_BROADCAST = ipaddress.IPv4Address("255.255.255.255")
+
 _TARGET_LIST_FIELDS = (
     "cidr_ranges",
     "domains",
@@ -66,8 +68,9 @@ class Scope:
                 raise ScopeError(f"{name} must be a list of strings")
 
         try:
+            # Strict: "10.0.0.5/16" would otherwise silently authorize the whole /16.
             self._parsed_cidrs = [
-                ipaddress.ip_network(cidr, strict=False) for cidr in self.cidr_ranges
+                ipaddress.ip_network(cidr, strict=True) for cidr in self.cidr_ranges
             ]
             self._parsed_excluded_cidrs = [
                 ipaddress.ip_network(cidr, strict=False) for cidr in self.excluded_cidr_ranges
@@ -121,6 +124,7 @@ class Scope:
         ips = self._resolve_to_ips(host)
 
         for ip in ips:
+            self._refuse_group_address(ip, target)
             for form in self._equivalent_addresses(ip):
                 for excluded_cidr in self._parsed_excluded_cidrs:
                     if form in excluded_cidr:
@@ -146,6 +150,33 @@ class Scope:
             f"Target {target} ({', '.join(str(ip) for ip in ips)}) is NOT in authorized scope. "
             f"Authorized ranges: {self.cidr_ranges}, domains: {self.domains}"
         )
+
+    def _refuse_group_address(
+        self, ip: ipaddress.IPv4Address | ipaddress.IPv6Address, target: str
+    ) -> None:
+        """Refuse addresses that reach many hosts, or this one, instead of the named host.
+
+        A multicast group, the limited broadcast, a subnet's directed broadcast and
+        the unspecified address (a connect to it lands on the local machine) would
+        send probes to hosts the scope never listed, even though the address itself
+        sits inside an authorized range.
+        """
+        for form in self._equivalent_addresses(ip):
+            if form.is_multicast or form.is_unspecified or form == _LIMITED_BROADCAST:
+                raise ScopeError(
+                    f"Target {target} ({ip}) is a multicast, broadcast or unspecified address"
+                )
+            if str(form) in self._parsed_ips:
+                continue
+            for cidr in self._parsed_cidrs:
+                if (
+                    isinstance(cidr, IPv4Network)
+                    and cidr.prefixlen <= 30
+                    and form == cidr.broadcast_address
+                ):
+                    raise ScopeError(
+                        f"Target {target} ({ip}) is the broadcast address of {cidr}"
+                    )
 
     def _ip_is_authorized(self, ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
         """Return whether an address is explicitly or range-authorized."""

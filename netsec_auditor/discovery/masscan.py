@@ -55,6 +55,7 @@ async def masscan_discover(
         logger.warning("masscan_invalid_target", error=str(exc))
         return None
     args = ["masscan", *targets, "-p", ports, "--rate", str(rate), "-oL", "-"]
+    proc: asyncio.subprocess.Process | None = None
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,
@@ -63,12 +64,18 @@ async def masscan_discover(
         )
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError as e:
-        with contextlib.suppress(ProcessLookupError):
-            proc.kill()
-        with contextlib.suppress(Exception):
-            await proc.wait()
+        if proc is not None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            with contextlib.suppress(Exception):
+                await proc.wait()
         logger.warning("masscan_failed", error=str(e) or "timed out")
         return None
+    except asyncio.CancelledError:
+        if proc is not None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()  # masscan runs at line rate; it must stop with the audit
+        raise
     except OSError as e:
         logger.warning("masscan_failed", error=str(e))
         return None
