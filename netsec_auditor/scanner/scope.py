@@ -56,6 +56,7 @@ class Scope:
     _parsed_ips: set[str] = field(default_factory=set, init=False, repr=False)
     _parsed_excluded_ips: set[str] = field(default_factory=set, init=False, repr=False)
     _excluded_name_ips: set[str] | None = field(default=None, init=False, repr=False)
+    _named_ips: set[str] = field(default_factory=set, init=False, repr=False)
 
     def __post_init__(self) -> None:
         # A YAML scalar where a list is expected would be iterated per character,
@@ -124,23 +125,10 @@ class Scope:
         ips = self._resolve_to_ips(host)
 
         for ip in ips:
-            self._refuse_group_address(ip, target)
-            for form in self._equivalent_addresses(ip):
-                for excluded_cidr in self._parsed_excluded_cidrs:
-                    if form in excluded_cidr:
-                        raise ScopeError(
-                            f"Target {target} ({ip}) is in excluded range {excluded_cidr}"
-                        )
-
-                if str(form) in self._parsed_excluded_ips:
-                    raise ScopeError(f"Target {target} ({ip}) is explicitly excluded")
-
-                if str(form) in self._excluded_domain_addresses():
-                    raise ScopeError(
-                        f"Target {target} ({ip}) is an address of an excluded domain"
-                    )
+            self._refuse_address(ip, target)
 
         if self._domain_matches(host, self.domains):
+            self._named_ips.update(str(ip) for ip in ips)
             return list(ips)
 
         if all(self._ip_is_authorized(ip) for ip in ips):
@@ -150,6 +138,36 @@ class Scope:
             f"Target {target} ({', '.join(str(ip) for ip in ips)}) is NOT in authorized scope. "
             f"Authorized ranges: {self.cidr_ranges}, domains: {self.domains}"
         )
+
+    def validate_scanned_address(self, address: str) -> bool:
+        """Check an address that a scan returned. Raises ScopeError if it may not be probed.
+
+        Like :meth:`validate_target`, but an address that an authorized domain resolved
+        to counts as in scope: the scan was handed that address, not the name.
+        """
+        ip = ipaddress.ip_address(address)
+        self._refuse_address(ip, address)
+        if str(ip) in self._named_ips or self._ip_is_authorized(ip):
+            return True
+        raise ScopeError(f"Scanned address {address} is NOT in authorized scope")
+
+    def _refuse_address(
+        self, ip: ipaddress.IPv4Address | ipaddress.IPv6Address, target: str
+    ) -> None:
+        """Raise for a group address and for anything the scope explicitly excludes."""
+        self._refuse_group_address(ip, target)
+        for form in self._equivalent_addresses(ip):
+            for excluded_cidr in self._parsed_excluded_cidrs:
+                if form in excluded_cidr:
+                    raise ScopeError(
+                        f"Target {target} ({ip}) is in excluded range {excluded_cidr}"
+                    )
+
+            if str(form) in self._parsed_excluded_ips:
+                raise ScopeError(f"Target {target} ({ip}) is explicitly excluded")
+
+            if str(form) in self._excluded_domain_addresses():
+                raise ScopeError(f"Target {target} ({ip}) is an address of an excluded domain")
 
     def _refuse_group_address(
         self, ip: ipaddress.IPv4Address | ipaddress.IPv6Address, target: str

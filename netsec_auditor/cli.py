@@ -1602,7 +1602,7 @@ async def _run_nse_checks(
         if host.status != "up":
             continue
         try:
-            scope.validate_target(host.ip)
+            scope.validate_scanned_address(host.ip)
         except ScopeError as exc:
             console.print(f"[yellow]NSE: skipping {escape(host.ip)} — {escape(str(exc))}[/yellow]")
             continue
@@ -1660,7 +1660,7 @@ async def _identify_scanned_hosts(scope: Scope, hosts: list[HostResult]) -> list
         if host.status == "error":
             continue
         try:
-            scope.validate_target(host.ip)
+            scope.validate_scanned_address(host.ip)
         except ScopeError as exc:
             logger.warning("identify_skipped", host=host.ip, error=str(exc))
             continue

@@ -269,3 +269,22 @@ def test_directed_broadcast_of_an_authorized_range_is_refused() -> None:
 def test_directed_broadcast_can_be_authorized_as_an_explicit_address() -> None:
     scope = Scope(name="t", cidr_ranges=["10.0.0.0/24"], ip_addresses=["10.0.0.255"])
     assert scope.validate_target("10.0.0.255") is True
+
+
+def test_scanned_address_is_in_scope_only_after_an_authorized_name_resolved_to_it(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("socket.getaddrinfo", _fake_dns({"device.example.com": "192.0.2.9"}))
+    scope = Scope(name="t", domains=["device.example.com"], cidr_ranges=["10.0.0.0/24"])
+    with pytest.raises(ScopeError, match="NOT in authorized scope"):
+        scope.validate_scanned_address("192.0.2.9")
+
+    scope.resolve_in_scope("device.example.com")
+
+    assert scope.validate_scanned_address("192.0.2.9") is True
+    assert scope.validate_scanned_address("10.0.0.5") is True
+    with pytest.raises(ScopeError, match="broadcast address"):
+        scope.validate_scanned_address("10.0.0.255")
+    # A target typed as an address still needs an address or range in the scope.
+    with pytest.raises(ScopeError, match="NOT in authorized scope"):
+        scope.validate_target("192.0.2.9")
