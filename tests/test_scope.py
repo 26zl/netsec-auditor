@@ -237,3 +237,54 @@ def test_zoned_address_cannot_reach_an_excluded_address() -> None:
     with pytest.raises(ScopeError, match="explicitly excluded"):
         scope.validate_target("fe80::1%eth0")
     assert scope.validate_target("fe80::2%eth0") is True
+
+
+def test_authorized_range_with_host_bits_is_rejected() -> None:
+    with pytest.raises(ScopeError, match="host bits"):
+        Scope(name="t", cidr_ranges=["10.0.0.5/16"])
+
+
+def test_exclusion_with_host_bits_still_covers_its_whole_network() -> None:
+    scope = Scope(name="t", cidr_ranges=["10.0.0.0/16"], excluded_cidr_ranges=["10.0.5.7/24"])
+    with pytest.raises(ScopeError):
+        scope.validate_target("10.0.5.200")
+
+
+@pytest.mark.parametrize(
+    "target", ["224.0.0.1", "239.255.255.250", "255.255.255.255", "0.0.0.0", "ff02::1", "::"]
+)
+def test_group_and_unspecified_addresses_are_refused_even_if_listed(target: str) -> None:
+    scope = Scope(name="t", ip_addresses=[target])
+    with pytest.raises(ScopeError, match="multicast, broadcast or unspecified"):
+        scope.validate_target(target)
+
+
+def test_directed_broadcast_of_an_authorized_range_is_refused() -> None:
+    scope = Scope(name="t", cidr_ranges=["10.0.0.0/24"])
+    with pytest.raises(ScopeError, match="broadcast address"):
+        scope.validate_target("10.0.0.255")
+    assert scope.validate_target("10.0.0.254") is True
+
+
+def test_directed_broadcast_can_be_authorized_as_an_explicit_address() -> None:
+    scope = Scope(name="t", cidr_ranges=["10.0.0.0/24"], ip_addresses=["10.0.0.255"])
+    assert scope.validate_target("10.0.0.255") is True
+
+
+def test_scanned_address_is_in_scope_only_after_an_authorized_name_resolved_to_it(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("socket.getaddrinfo", _fake_dns({"device.example.com": "192.0.2.9"}))
+    scope = Scope(name="t", domains=["device.example.com"], cidr_ranges=["10.0.0.0/24"])
+    with pytest.raises(ScopeError, match="NOT in authorized scope"):
+        scope.validate_scanned_address("192.0.2.9")
+
+    scope.resolve_in_scope("device.example.com")
+
+    assert scope.validate_scanned_address("192.0.2.9") is True
+    assert scope.validate_scanned_address("10.0.0.5") is True
+    with pytest.raises(ScopeError, match="broadcast address"):
+        scope.validate_scanned_address("10.0.0.255")
+    # A target typed as an address still needs an address or range in the scope.
+    with pytest.raises(ScopeError, match="NOT in authorized scope"):
+        scope.validate_target("192.0.2.9")

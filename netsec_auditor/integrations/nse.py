@@ -174,6 +174,10 @@ async def _run_nmap(cmd: list[str], timeout: float) -> str:
             await proc.wait()
         logger.warning("nse_timeout", timeout=timeout)
         return ""
+    except asyncio.CancelledError:
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()  # a cancelled audit must not leave nmap probing the target
+        raise
     # A bad script name makes nmap abort before scanning; without this the caller
     # cannot tell "nothing found" from "never ran".
     if proc.returncode != 0:

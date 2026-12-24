@@ -23,3 +23,33 @@ def test_parse_masscan_empty_and_garbage() -> None:
 
 def test_masscan_available_returns_bool() -> None:
     assert isinstance(masscan_available(), bool)
+
+
+async def test_cancelling_masscan_kills_the_child(monkeypatch) -> None:
+    import asyncio
+    import contextlib
+    import sys
+
+    from netsec_auditor.discovery import masscan
+
+    spawned: list[asyncio.subprocess.Process] = []
+    real_exec = asyncio.create_subprocess_exec
+
+    async def fake_exec(*_args, **kwargs):
+        proc = await real_exec(
+            sys.executable, "-c", "import time; time.sleep(60)", **kwargs
+        )
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(masscan, "masscan_available", lambda: True)
+    monkeypatch.setattr(masscan.asyncio, "create_subprocess_exec", fake_exec)
+
+    task = asyncio.create_task(masscan.masscan_discover(["10.0.0.0/30"], ports="80"))
+    while not spawned:
+        await asyncio.sleep(0.01)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    await asyncio.wait_for(spawned[0].wait(), 5)
+    assert spawned[0].returncode is not None

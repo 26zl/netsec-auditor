@@ -306,6 +306,12 @@ netsec-auditor scope show --file my-scope.yaml
 Pass a scope to any scan with `--scope my-scope.yaml`. Without one, an *ad-hoc*
 scope authorizing exactly the targets given on the command line is used.
 
+An authorized `cidr_ranges` entry must be a network address (`10.0.0.0/16`, not
+`10.0.0.5/16`), so a typo cannot widen the scope. Multicast groups, `255.255.255.255`,
+`0.0.0.0` and a range's own broadcast address are refused as single-host targets, since
+a probe to them reaches hosts the scope never listed; list the broadcast address in
+`ip_addresses` to authorize it deliberately.
+
 ## Development
 
 ```bash

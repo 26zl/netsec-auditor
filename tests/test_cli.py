@@ -583,3 +583,59 @@ def test_capture_and_wardrive_file_names_are_printed_literally(tmp_path) -> None
     assert "File: site[home].pcap |" in pcap_result.output
     assert wardrive_result.exit_code == 0, wardrive_result.output
     assert "Source: site[home].csv |" in wardrive_result.output
+
+
+async def test_identification_skips_hosts_outside_the_scope(monkeypatch) -> None:
+    from netsec_auditor import cli
+    from netsec_auditor.scanner.engine import HostResult
+
+    probed: list[str] = []
+
+    async def fake_identify(host, *_args, **_kwargs):
+        probed.append(host)
+        return []
+
+    monkeypatch.setattr(cli, "identify_services", fake_identify)
+    scope = Scope(name="t", cidr_ranges=["10.0.0.0/24"])
+    hosts = [HostResult(ip="10.0.0.5", status="up"), HostResult(ip="192.0.2.9", status="up")]
+
+    await cli._identify_scanned_hosts(scope, hosts)
+
+    assert set(probed) == {"10.0.0.5"}
+
+
+async def test_a_host_authorized_by_name_is_identified_and_gets_nse_checks(monkeypatch) -> None:
+    import ipaddress
+
+    from netsec_auditor import cli
+
+    probed: list[str] = []
+
+    async def fake_identify(host, *_args, **_kwargs):
+        probed.append(host)
+        return []
+
+    run_nse = AsyncMock(return_value=[])
+    monkeypatch.setattr(cli, "identify_services", fake_identify)
+    monkeypatch.setattr(cli, "is_privileged", lambda: False)
+    monkeypatch.setattr(nse, "nse_available", lambda: True)
+    monkeypatch.setattr(nse, "run_nse", run_nse)
+    monkeypatch.setattr(
+        Scope, "_resolve_to_ips", staticmethod(lambda _name: (ipaddress.ip_address("192.0.2.9"),))
+    )
+    scope = Scope(name="t", domains=["device.example.com"])
+    # scan_network hands nmap the resolved address, so that is what the results carry.
+    hosts = [_open_host(str(ip), 445) for ip in scope.resolve_in_scope("device.example.com")]
+
+    await cli._identify_scanned_hosts(scope, hosts)
+    await _run_nse_checks(scope, hosts, ["smb"])
+
+    assert set(probed) == {"192.0.2.9"}
+    assert [c.args[0] for c in run_nse.await_args_list] == ["192.0.2.9"]
+
+
+def test_ad_hoc_scope_normalizes_a_range_with_host_bits() -> None:
+    from netsec_auditor import cli
+
+    scope = cli._load_scope(None, ["10.0.0.5/24"])
+    assert scope.cidr_ranges == ["10.0.0.0/24"]
