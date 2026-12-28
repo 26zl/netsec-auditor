@@ -156,7 +156,7 @@ repository keeps one source of truth and means a release is just a tag.
 pipx install "netsec-auditor[all] @ git+https://github.com/26zl/netsec-auditor.git"
 
 # Pin to a released version (the command above tracks the main branch)
-pipx install git+https://github.com/26zl/netsec-auditor.git@v1.0.9
+pipx install git+https://github.com/26zl/netsec-auditor.git@v1.0.10
 
 # From a checkout
 pip install .
