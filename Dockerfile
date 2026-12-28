@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Build in a separate stage so build tools never reach the final image.
-FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -21,7 +21,7 @@ RUN uv export --frozen --no-emit-project --format requirements.txt -o /tmp/requi
  && pip install --prefix=/install --require-hashes -r /tmp/requirements.txt \
  && pip install --prefix=/install --no-deps .
 
-FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
