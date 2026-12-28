@@ -32,7 +32,8 @@ classifiers = [
 
 dependencies = [
     "scapy>=2.8.0",
-    "python-nmap>=0.7.1",
+    # 0.8 renamed the import package from nmap to python_nmap and needs Python 3.14.
+    "python-nmap>=0.7.1,<0.8",
     "rich>=15.0.0",
     "typer>=0.28.0",
     "cryptography>=50.0.2",
