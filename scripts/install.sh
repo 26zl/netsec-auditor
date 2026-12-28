@@ -9,12 +9,12 @@
 #
 # Usage:
 #   ./scripts/install.sh
-#   NETSEC_AUDITOR_REF=v1.0.9 ./scripts/install.sh   # another tag, or "main"
+#   NETSEC_AUDITOR_REF=v1.0.10 ./scripts/install.sh   # another tag, or "main"
 #
 set -euo pipefail
 
 # The release workflow checks that this default matches the tag being published.
-REF="${NETSEC_AUDITOR_REF:-v1.0.9}"
+REF="${NETSEC_AUDITOR_REF:-v1.0.10}"
 PACKAGE="git+https://github.com/26zl/netsec-auditor.git@${REF}"
 BINARY="netsec-auditor"
 
